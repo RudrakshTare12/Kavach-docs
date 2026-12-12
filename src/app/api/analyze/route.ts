@@ -2,33 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { SAMPLES } from "@/lib/samples";
 import { boostRiskScore } from "@/lib/riskWeights";
 import { enrichRedFlagsWithLegal } from "@/lib/redFlagDatabase";
-import { generateReplyDraft } from "@/lib/replyDraft";
-import type { Language } from "@/lib/samples";
-
-interface AnalysisResult {
-    docType: string;
-    riskScore: number;
-    verdict: "Safe" | "Negotiate / Clarify" | "High Risk / Likely Scam";
-    matterInsights: string;
-    keyFacts: Array<{ label: string; value: string }>;
-    summary: Record<Language, string>;
-    redFlags: Array<{
-        quote: string;
-        issue: string;
-        howToReduce: string;
-        estimatedRiskDrop: number;
-        severity: "High" | "Medium" | "Low";
-        legalBasis?: string;
-    }>;
-    actionSteps: string[];
-    counterDraft: string;
-    disclaimer: string;
-}
+import { generateReplyDraft } from "@/lib/Replydraft";
+import type { Language, AnalysisResult, RedFlag } from "@/lib/samples";
 
 async function withTimeout<T>(
     promise: Promise<T>,
     timeoutMs: number = 8000
 ): Promise<T> {
+    if (timeoutMs <= 0) {
+        throw new Error("Timeout must be greater than 0");
+    }
+
     return Promise.race([
         promise,
         new Promise<T>((_, reject) =>
@@ -38,6 +22,26 @@ async function withTimeout<T>(
             )
         ),
     ]);
+}
+
+function getDefaultMatterInsights(lang: Language): string {
+    if (lang === "mr") {
+        return "दिलेल्या मजकुरात अटी, देयक आणि जोखमीचे विश्लेषण केले आहे.";
+    }
+    if (lang === "hi") {
+        return "दी गई सामग्री में शर्तों, भुगतान और जोखिम का आकलन किया गया है।";
+    }
+    return "Reviewed submitted content for terms, payments, and risk.";
+}
+
+function getDefaultDisclaimer(lang: Language): string {
+    if (lang === "mr") {
+        return "⚠️ यह साधारण सूचना आहे. कायदेशीर सल्ला घेण्यासाठी वकील किंवा RBI संपर्क करा.";
+    }
+    if (lang === "hi") {
+        return "⚠️ यह सामान्य जानकारी है। कानूनी सलाह के लिए वकील या RBI से संपर्क करें।";
+    }
+    return "⚠️ This is general information. Consult a lawyer or RBI for legal advice.";
 }
 
 function parseJsonSafe(
@@ -63,7 +67,7 @@ function parseJsonSafe(
         parsed.verdict
     )
         ? parsed.verdict
-        : "Negotiate / Clarify";
+        : ("Negotiate / Clarify" as const);
 
     let baseScore =
         typeof parsed.riskScore === "number"
@@ -72,14 +76,7 @@ function parseJsonSafe(
 
     const { adjustedScore } = boostRiskScore(baseScore, fallbackText, language);
 
-    const defaultMatter =
-        language === "mr"
-            ? `दिलेल्या मजकुरात अटी, देयक आणि जोखमीचे विश्लेषण केले आहे.`
-            : language === "hi"
-                ? `दी गई सामग्री में शर्तों, भुगतान और जोखिम का आकलन किया गया है।`
-                : `Reviewed submitted content for terms, payments, and risk.`;
-
-    let redFlags = Array.isArray(parsed.redFlags)
+    let redFlags: RedFlag[] = Array.isArray(parsed.redFlags)
         ? parsed.redFlags.slice(0, 4).map((item: Record<string, unknown>) => ({
             quote: String(item?.quote || "Highlighted term"),
             issue: String(
@@ -107,7 +104,10 @@ function parseJsonSafe(
                 item?.severity === "Medium" ||
                 item?.severity === "Low"
                     ? item.severity
-                    : "Medium",
+                    : ("Medium" as const),
+            legalBasis: item?.legalBasis
+                ? String(item.legalBasis)
+                : undefined,
         }))
         : [];
 
@@ -129,7 +129,7 @@ function parseJsonSafe(
         matterInsights:
             typeof parsed.matterInsights === "string" && parsed.matterInsights.trim()
                 ? parsed.matterInsights.trim()
-                : defaultMatter,
+                : getDefaultMatterInsights(language),
         keyFacts: Array.isArray(parsed.keyFacts)
             ? parsed.keyFacts.slice(0, 4).map((f: Record<string, unknown>) => ({
                 label: String(
@@ -172,12 +172,7 @@ function parseJsonSafe(
                         : "Verify any link, OTP, or payment request through official channels.",
             ],
         counterDraft: replyDraft[language],
-        disclaimer:
-            language === "mr"
-                ? "⚠️ यह साधारण सूचना आहे. कायदेशीर सल्ला घेण्यासाठी वकील किंवा RBI संपर्क करा."
-                : language === "hi"
-                    ? "⚠️ यह सामान्य जानकारी है। कानूनी सलाह के लिए वकील या RBI से संपर्क करें।"
-                    : "⚠️ This is general information. Consult a lawyer or RBI for legal advice.",
+        disclaimer: getDefaultDisclaimer(language),
     };
 }
 
@@ -186,7 +181,12 @@ export async function POST(req: NextRequest) {
 
     try {
         const body = await req.json();
-        const { text, image, voice, language = "en" } = body;
+        let { text, image, voice, language } = body;
+
+        // Validate language
+        if (!language || !["en", "hi", "mr"].includes(language)) {
+            language = "en";
+        }
 
         if (!text && !image && !voice) {
             return NextResponse.json(
@@ -195,8 +195,10 @@ export async function POST(req: NextRequest) {
             );
         }
 
-        const inputText = text || voice || "image_analysis";
+        const inputText = (text || voice || "image_analysis").trim();
+        const validLanguage: Language = language as Language;
 
+        // Check for sample case
         const sample = SAMPLES.find(
             (s) =>
                 inputText.toLowerCase().includes(s.input_text.toLowerCase().slice(0, 50))
@@ -225,23 +227,20 @@ export async function POST(req: NextRequest) {
                         severity: "High" as const,
                     })),
                     actionSteps: [
-                        language === "mr"
+                        validLanguage === "mr"
                             ? "कोणत्याही व्यवहार करण्यापूर्वी स्पष्टीकरण मागा."
-                            : language === "hi"
+                            : validLanguage === "hi"
                                 ? "कोई भी कार्रवाई करने से पहले स्पष्टीकरण मांगें।"
                                 : "Ask for clarification before taking any action.",
                     ],
-                    counterDraft: sample.reply_draft[language] || sample.reply_draft.en,
-                    disclaimer:
-                        language === "mr"
-                            ? "⚠️ यह साधारण सूचना आहे. कायदेशीर सल्ला घेण्यासाठी वकील किंवा RBI संपर्क करा."
-                            : language === "hi"
-                                ? "⚠️ यह सामान्य जानकारी है। कानूनी सलाह के लिए वकील या RBI से संपर्क करें।"
-                                : "⚠️ This is general information. Consult a lawyer or RBI for legal advice.",
+                    counterDraft:
+                        sample.reply_draft[validLanguage] || sample.reply_draft.en,
+                    disclaimer: getDefaultDisclaimer(validLanguage),
                 },
             });
         }
 
+        // Try providers with timeout
         const providers = [
             {
                 name: "Groq",
@@ -259,7 +258,7 @@ export async function POST(req: NextRequest) {
                                 messages: [
                                     {
                                         role: "system",
-                                        content: `You are a legal analyst for Indian consumer protection. Analyze the provided text and return a JSON response with: docType, riskScore (0-100), verdict ("Safe" | "Negotiate / Clarify" | "High Risk / Likely Scam"), matterInsights, keyFacts, summary, redFlags (with quote, issue, howToReduce, estimatedRiskDrop, severity), actionSteps, disclaimer. Language: ${language}`,
+                                        content: `You are a legal analyst for Indian consumer protection. Analyze the provided text and return a JSON response with: docType, riskScore (0-100), verdict ("Safe" | "Negotiate / Clarify" | "High Risk / Likely Scam"), matterInsights, keyFacts, summary, redFlags (with quote, issue, howToReduce, estimatedRiskDrop, severity), actionSteps, disclaimer. Language: ${validLanguage}`,
                                     },
                                     {
                                         role: "user",
@@ -293,7 +292,7 @@ export async function POST(req: NextRequest) {
                                     {
                                         parts: [
                                             {
-                                                text: `You are a legal analyst for Indian consumer protection. Analyze the provided text and return a JSON response with: docType, riskScore (0-100), verdict ("Safe" | "Negotiate / Clarify" | "High Risk / Likely Scam"), matterInsights, keyFacts, summary, redFlags (with quote, issue, howToReduce, estimatedRiskDrop, severity), actionSteps, disclaimer. Language: ${language}\n\nAnalyze this for consumer risk:\n\n${inputText}`,
+                                                text: `You are a legal analyst for Indian consumer protection. Analyze the provided text and return a JSON response with: docType, riskScore (0-100), verdict ("Safe" | "Negotiate / Clarify" | "High Risk / Likely Scam"), matterInsights, keyFacts, summary, redFlags (with quote, issue, howToReduce, estimatedRiskDrop, severity), actionSteps, disclaimer. Language: ${validLanguage}\n\nAnalyze this for consumer risk:\n\n${inputText}`,
                                             },
                                         ],
                                     },
@@ -322,7 +321,7 @@ export async function POST(req: NextRequest) {
                 const raw = await withTimeout(provider.fn(), 8000);
                 const processingTimeMs = Date.now() - startTime;
 
-                const result = parseJsonSafe(raw, inputText, language as Language);
+                const result = parseJsonSafe(raw, inputText, validLanguage);
 
                 try {
                     await fetch(
@@ -332,7 +331,7 @@ export async function POST(req: NextRequest) {
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify({
                                 event: "analysis_success",
-                                language,
+                                language: validLanguage,
                                 verdict: result.verdict,
                                 riskScore: result.riskScore,
                                 provider: provider.name,
@@ -358,6 +357,7 @@ export async function POST(req: NextRequest) {
             }
         }
 
+        // Fallback response
         return NextResponse.json({
             providerUsed: "fallback",
             warnings: [
@@ -366,31 +366,26 @@ export async function POST(req: NextRequest) {
             ],
             result: {
                 docType:
-                    language === "mr"
+                    validLanguage === "mr"
                         ? "दस्तऐवज / संदेश"
-                        : language === "hi"
+                        : validLanguage === "hi"
                             ? "दस्तावेज़ / संदेश"
                             : "Document / Message",
                 riskScore: 65,
                 verdict: "Negotiate / Clarify" as const,
-                matterInsights:
-                    language === "mr"
-                        ? "दिलेल्या मजकुरात अटी, देयक आणि जोखमीचे विश्लेषण केले आहे."
-                        : language === "hi"
-                            ? "दी गई सामग्री में शर्तों, भुगतान और जोखिम का आकलन किया गया है।"
-                            : "Reviewed submitted content for terms, payments, and risk.",
+                matterInsights: getDefaultMatterInsights(validLanguage),
                 keyFacts: [
                     {
                         label:
-                            language === "mr"
+                            validLanguage === "mr"
                                 ? "स्थिती"
-                                : language === "hi"
+                                : validLanguage === "hi"
                                     ? "स्थिति"
                                     : "Status",
                         value:
-                            language === "mr"
+                            validLanguage === "mr"
                                 ? "विश्लेषण पूर्ण"
-                                : language === "hi"
+                                : validLanguage === "hi"
                                     ? "विश्लेषण पूर्ण"
                                     : "Analysis complete",
                     },
@@ -404,15 +399,15 @@ export async function POST(req: NextRequest) {
                     {
                         quote: inputText.slice(0, 100),
                         issue:
-                            language === "mr"
+                            validLanguage === "mr"
                                 ? "अस्पष्ट अटी, अचानक शुल्क किंवा घाईची मागणी जोखीम वाढवू शकते."
-                                : language === "hi"
+                                : validLanguage === "hi"
                                     ? "अस्पष्ट शर्तें, अचानक लगने वाले शुल्क या जल्दबाज़ी वाली मांगें जोखिम बढ़ा सकती हैं।"
                                     : "Unclear terms, unexpected fees, or urgent demands increase risk.",
                         howToReduce:
-                            language === "mr"
+                            validLanguage === "mr"
                                 ? "कोणताही भरणा किंवा सही करण्यापूर्वी लेखी स्पष्टीकरण व पुरावा मागून घ्या."
-                                : language === "hi"
+                                : validLanguage === "hi"
                                     ? "कोई भी भुगतान या साइन करने से पहले लिखित स्पष्टीकरण और प्रमाण लें।"
                                     : "Get written clarification and proof before paying or signing.",
                         estimatedRiskDrop: 20,
@@ -422,24 +417,19 @@ export async function POST(req: NextRequest) {
                     },
                 ],
                 actionSteps: [
-                    language === "mr"
+                    validLanguage === "mr"
                         ? "कोणत्याही लिंक, OTP किंवा पेमेंटची खात्री अधिकृत माध्यमातून करा."
-                        : language === "hi"
+                        : validLanguage === "hi"
                             ? "किसी भी लिंक, OTP या भुगतान की पुष्टि आधिकारिक माध्यम से करें।"
                             : "Verify any link, OTP, or payment request through official channels.",
                 ],
                 counterDraft:
-                    language === "mr"
+                    validLanguage === "mr"
                         ? "कृपया सर्व अटी स्पष्ट करा आणि लेखी स्वरूपात पाठवा."
-                        : language === "hi"
+                        : validLanguage === "hi"
                             ? "कृपया सभी शर्तें स्पष्ट करें और लिखित रूप में भेजें।"
                             : "Please clarify all terms and send them in writing.",
-                disclaimer:
-                    language === "mr"
-                        ? "⚠️ यह साधारण सूचना आहे. कायदेशीर सल्ला घेण्यासाठी वकील किंवा RBI संपर्क करा."
-                        : language === "hi"
-                            ? "⚠️ यह सामान्य जानकारी है। कानूनी सलाह के लिए वकील या RBI से संपर्क करें।"
-                            : "⚠️ This is general information. Consult a lawyer or RBI for legal advice.",
+                disclaimer: getDefaultDisclaimer(validLanguage),
             },
         });
     } catch (err) {

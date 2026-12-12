@@ -7,6 +7,8 @@ export interface AnalyticsEvent {
     riskScore: number;
     provider: string;
     timestamp: string;
+    inputLength?: number;
+    processingTimeMs?: number;
 }
 
 const events: AnalyticsEvent[] = [];
@@ -56,9 +58,11 @@ export async function GET() {
         },
         averageRiskScore:
             events.length > 0
-                ? (
-                    events.reduce((sum, e) => sum + e.riskScore, 0) / events.length
-                ).toFixed(1)
+                ? parseFloat(
+                    (
+                        events.reduce((sum, e) => sum + e.riskScore, 0) / events.length
+                    ).toFixed(1)
+                )
                 : 0,
     };
 

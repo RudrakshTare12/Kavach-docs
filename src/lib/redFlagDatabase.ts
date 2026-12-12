@@ -1,9 +1,4 @@
-/**
- * Indian Legal Red-Flag Database
- * Maps common risky clauses to legal violations with Act/Section citations.
- */
-
-import type { Language } from "./samples";
+import type { Language, RedFlag } from "./samples";
 
 export interface RedFlagDatabaseEntry {
     patterns: string[];
@@ -13,15 +8,6 @@ export interface RedFlagDatabaseEntry {
     legalBasis: string;
     estimatedRiskDrop: number;
     category: "rental" | "loan" | "scam";
-}
-
-export interface EnrichedRedFlag {
-    quote: string;
-    issue: string;
-    howToReduce: string;
-    estimatedRiskDrop: number;
-    severity: "High" | "Medium" | "Low";
-    legalBasis?: string;
 }
 
 export const INDIAN_RED_FLAGS: RedFlagDatabaseEntry[] = [
@@ -169,38 +155,21 @@ export const INDIAN_RED_FLAGS: RedFlagDatabaseEntry[] = [
     },
 ];
 
-/**
- * Enrich LLM-generated red flags with legal database entries
- * Adds legal citations and standardized language
- *
- * KEY FIX: Proper type handling and cleaner loop logic
- */
 export function enrichRedFlagsWithLegal(
-    llmFlags: Array<{
-        quote: string;
-        issue: string;
-        howToReduce: string;
-        estimatedRiskDrop: number;
-        severity: "High" | "Medium" | "Low";
-    }>,
+    llmFlags: RedFlag[],
     text: string,
     language: Language
-): EnrichedRedFlag[] {
-    const enriched: EnrichedRedFlag[] = [];
+): RedFlag[] {
+    const enriched: RedFlag[] = [];
     const lowerText = text.toLowerCase();
     const processedPatterns = new Set<string>();
 
     // PASS 1: Enrich existing LLM flags with legal database
     for (const llmFlag of llmFlags) {
-        const enrichedFlag: EnrichedRedFlag = {
-            quote: llmFlag.quote,
-            issue: llmFlag.issue,
-            howToReduce: llmFlag.howToReduce,
-            estimatedRiskDrop: llmFlag.estimatedRiskDrop,
-            severity: llmFlag.severity,
+        const enrichedFlag: RedFlag = {
+            ...llmFlag,
         };
 
-        // Try to match with database entry
         let found = false;
         for (const dbEntry of INDIAN_RED_FLAGS) {
             for (const pattern of dbEntry.patterns) {
@@ -250,6 +219,5 @@ export function enrichRedFlagsWithLegal(
         }
     }
 
-    // Return top 4 flags
     return enriched.slice(0, 4);
 }

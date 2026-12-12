@@ -4,7 +4,7 @@ import React, { useState, useRef, useCallback } from "react";
 import { SAMPLES } from "@/lib/samples";
 import { RiskCalculator } from "@/components/RiskCalculator";
 import { ResultSkeleton } from "@/components/ResultSkeleton";
-import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { ErrorBoundary } from "@/components/errorboundary";
 import type { Language } from "@/lib/samples";
 
 interface RedFlag {
@@ -29,10 +29,7 @@ interface AnalysisResult {
     disclaimer: string;
 }
 
-const UI_TEXT: Record<
-    Language,
-    Record<string, string>
-> = {
+const UI_TEXT: Record<Language, Record<string, string>> = {
     mr: {
         title: "🛡️ KavachDoc AI",
         subtitle: "भारतीय ग्राहक संरक्षण शील्ड",
@@ -212,7 +209,7 @@ function PageContent() {
             }
 
             setLoading(true);
-            setError(null);
+            setError(" ");
             setResult(null);
 
             const response = await fetch("/api/analyze", {
@@ -267,24 +264,23 @@ function PageContent() {
                     ? "firm"
                     : "polite";
 
-        const formatted = `
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+        const sendVia =
+            result.verdict === "High Risk / Likely Scam"
+                ? "Police (1930) + RBI (1800-180-1111)"
+                : tone === "legal"
+                    ? "Registered Letter (keep proof of sending)"
+                    : "Email / WhatsApp (keep screenshot)";
+
+        const formatted = `━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 📋 REPLY DRAFT [${tone.toUpperCase()}]
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 ${result.counterDraft}
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-📮 SEND VIA: ${
-            result.verdict === "High Risk / Likely Scam"
-                ? "Police (1930) + RBI (1800-180-1111)"
-                : tone === "legal"
-                    ? "Registered Letter (keep proof of sending)"
-                    : "Email / WhatsApp (keep screenshot)"
-        }
+📮 SEND VIA: ${sendVia}
 ⚠️  KEEP A COPY FOR YOUR RECORDS
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    `.trim();
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`;
 
         await navigator.clipboard.writeText(formatted);
         setCopied(true);
@@ -579,4 +575,126 @@ ${result.counterDraft}
                                                 lang={language}
                                                 className="text-xs sm:text-sm text-slate-800 leading-relaxed"
                                             >
-                                                <strong className="font-semibold text
+                                                <strong className="font-semibold text-slate-950">
+                                                    {t.riskPrefix}:
+                                                </strong>{" "}
+                                                {flag.issue}
+                                            </p>
+
+                                            <p
+                                                lang={language}
+                                                className="text-xs sm:text-sm text-emerald-950 bg-white border border-emerald-200/70 rounded-lg px-3.5 py-2 leading-relaxed"
+                                            >
+                                                <strong className="font-semibold text-emerald-800">
+                                                    {t.fixPrefix}:
+                                                </strong>{" "}
+                                                {flag.howToReduce}
+                                            </p>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {/* Risk Calculator */}
+                        {result.redFlags && result.redFlags.length > 0 && (
+                            <RiskCalculator
+                                baseRisk={result.riskScore}
+                                redFlags={result.redFlags}
+                                mitigatedFlags={mitigatedFlags}
+                            />
+                        )}
+
+                        {/* Action Steps */}
+                        {result.actionSteps && result.actionSteps.length > 0 && (
+                            <div className="space-y-2">
+                                <h3 className="text-sm font-semibold text-slate-900">
+                                    ✅ {t.actionSteps}
+                                </h3>
+                                <div className="space-y-2">
+                                    {result.actionSteps.map((step, i) => (
+                                        <label
+                                            key={i}
+                                            className="flex items-start gap-3 cursor-pointer"
+                                        >
+                                            <input
+                                                type="checkbox"
+                                                checked={completedSteps[i] || false}
+                                                onChange={() => {
+                                                    setCompletedSteps((prev) => ({
+                                                        ...prev,
+                                                        [i]: !prev[i],
+                                                    }));
+                                                }}
+                                                className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 cursor-pointer flex-shrink-0"
+                                            />
+                                            <span
+                                                lang={language}
+                                                className={`text-xs sm:text-sm leading-relaxed ${
+                                                    completedSteps[i]
+                                                        ? "line-through text-slate-400"
+                                                        : "text-slate-700"
+                                                }`}
+                                            >
+                        {step}
+                      </span>
+                                        </label>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Reply Draft */}
+                        {result.counterDraft && (
+                            <div className="bg-slate-900 text-white border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col justify-between gap-4">
+                                <div className="space-y-2.5">
+                                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                                        <div>
+                                            <h2 className="text-xs font-semibold uppercase tracking-wider text-sky-300">
+                                                {t.replyTitle}
+                                            </h2>
+                                            <p className="text-[10px] text-slate-400 mt-1">
+                                                💡 Tone:{" "}
+                                                <strong>
+                                                    {result.verdict === "High Risk / Likely Scam"
+                                                        ? "LEGAL"
+                                                        : result.verdict === "Negotiate / Clarify"
+                                                            ? "FIRM"
+                                                            : "POLITE"}
+                                                </strong>
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={copyDraft}
+                                            className="w-full sm:w-auto text-xs px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 font-medium transition cursor-pointer min-h-[44px] sm:min-h-auto"
+                                        >
+                                            {copied ? t.copied : t.copy}
+                                        </button>
+                                    </div>
+                                    <p
+                                        lang={language}
+                                        className="text-xs sm:text-sm text-slate-200 leading-relaxed"
+                                    >
+                                        {result.counterDraft}
+                                    </p>
+                                </div>
+                                <p className="text-[11px] text-slate-400 border-t border-slate-800/90 pt-2.5">
+                                    {result.disclaimer}
+                                </p>
+                            </div>
+                        )}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+export default function Page() {
+    return (
+        <ErrorBoundary>
+            <PageContent />
+        </ErrorBoundary>
+    );
+}

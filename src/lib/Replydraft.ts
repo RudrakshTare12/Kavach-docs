@@ -1,9 +1,4 @@
-/**
- * Multilingual Reply Draft Generator
- * Produces polite/firm/legal tone variants with delivery method guidance.
- */
-
-import type { Language } from "./samples";
+import type { Language, RedFlag } from "./samples";
 
 export interface ReplyDraft {
     mr: string;
@@ -24,15 +19,9 @@ export function determineTone(
 
 export function generateReplyDraft(
     verdict: string,
-    redFlags: Array<{
-        quote: string;
-        issue: string;
-        howToReduce: string;
-        estimatedRiskDrop: number;
-        severity: "High" | "Medium" | "Low";
-    }>,
+    redFlags: RedFlag[],
     language: Language
-): ReplyDraft {
+): Record<Language, string> {
     const tone = determineTone(verdict);
     const isScam = verdict === "High Risk / Likely Scam";
 
@@ -56,10 +45,7 @@ export function generateReplyDraft(
 
     const templates: Record<
         "rental" | "loan" | "scam",
-        Record<
-            "polite" | "firm" | "legal",
-            Record<Language, string>
-        >
+        Record<"polite" | "firm" | "legal", Record<Language, string>>
     > = {
         rental: {
             polite: {
@@ -113,25 +99,11 @@ export function generateReplyDraft(
             },
         },
     };
-
     const template = templates[category]?.[tone] || templates.loan[tone];
 
     return {
         mr: template.mr,
         hi: template.hi,
         en: template.en,
-        tone,
-        sendVia: isScam
-            ? "Police (1930) + RBI (1800-180-1111)"
-            : tone === "legal"
-                ? "Registered Letter / Advocate Notice"
-                : "Email / WhatsApp",
-        copyHint: `[${tone.toUpperCase()} TONE] Send via: ${
-            isScam
-                ? "Police (1930) + RBI (1800-180-1111) + cybercrime.gov.in"
-                : tone === "legal"
-                    ? "Registered Letter (keep proof of sending)"
-                    : "Email (keep screenshot)"
-        }. Keep a copy for your records.`,
     };
 }

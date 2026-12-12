@@ -1,11 +1,4 @@
-/**
- * Phrase-Level Risk Weighting System
- * Dynamically boosts risk scores based on specific high-risk phrases
- * found in rental agreements, loan offers, and scam messages.
- *
- * This ensures consistent, explainable risk scoring backed by
- * Indian legal/consumer protection patterns.
- */
+import type { Language } from "./samples";
 
 export interface PhraseRiskEntry {
     weight: number;
@@ -14,7 +7,7 @@ export interface PhraseRiskEntry {
 }
 
 export const PHRASE_RISK_WEIGHTS: Record<string, PhraseRiskEntry> = {
-    // ============= RENTAL AGREEMENTS =============
+    // RENTAL AGREEMENTS
     "immediate eviction": {
         weight: 25,
         category: "rental",
@@ -91,7 +84,7 @@ export const PHRASE_RISK_WEIGHTS: Record<string, PhraseRiskEntry> = {
         severity: "Low",
     },
 
-    // ============= INSTANT LOANS & FINANCIAL OFFERS =============
+    // LOANS & FINANCIAL
     "upfront processing fee": {
         weight: 22,
         category: "loan",
@@ -198,7 +191,7 @@ export const PHRASE_RISK_WEIGHTS: Record<string, PhraseRiskEntry> = {
         severity: "Medium",
     },
 
-    // ============= SCAMS & EXTORTION MESSAGES =============
+    // SCAMS
     "click here immediately": {
         weight: 28,
         category: "scam",
@@ -354,7 +347,7 @@ export const PHRASE_RISK_WEIGHTS: Record<string, PhraseRiskEntry> = {
 export function boostRiskScore(
     baseScore: number,
     text: string,
-    language: "en" | "hi" | "mr"
+    language: Language
 ): {
     adjustedScore: number;
     triggers: string[];
