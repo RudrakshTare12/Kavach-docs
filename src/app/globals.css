@@ -1,89 +1,72 @@
 ﻿@import "tailwindcss";
 
-html {
-    scroll-behavior: smooth;
-}
-
-body {
-    overflow-x: hidden;
-}
-
-@keyframes floatSlow {
-    0%, 100% {
-        transform: translate3d(0, 0, 0) scale(1);
+@keyframes kavachFluidWaveA {
+    0% {
+        transform: translate3d(-6%, -4%, 0) scale(1) rotate(0deg);
+    }
+    25% {
+        transform: translate3d(4%, -7%, 0) scale(1.07) rotate(3deg);
     }
     50% {
-        transform: translate3d(24px, -22px, 0) scale(1.06);
+        transform: translate3d(7%, 3%, 0) scale(1.02) rotate(6deg);
+    }
+    75% {
+        transform: translate3d(-2%, 6%, 0) scale(1.09) rotate(2deg);
+    }
+    100% {
+        transform: translate3d(-6%, -4%, 0) scale(1) rotate(0deg);
     }
 }
 
-@keyframes floatReverse {
-    0%, 100% {
-        transform: translate3d(0, 0, 0) scale(1);
+@keyframes kavachFluidWaveB {
+    0% {
+        transform: translate3d(6%, 5%, 0) scale(1.05) rotate(0deg);
+    }
+    33% {
+        transform: translate3d(-5%, 2%, 0) scale(1.12) rotate(-4deg);
+    }
+    66% {
+        transform: translate3d(-2%, -6%, 0) scale(0.98) rotate(-7deg);
+    }
+    100% {
+        transform: translate3d(6%, 5%, 0) scale(1.05) rotate(0deg);
+    }
+}
+
+@keyframes kavachAuroraSheen {
+    0% {
+        transform: translate3d(-25%, -10%, 0) rotate(-8deg);
+        opacity: 0.25;
     }
     50% {
-        transform: translate3d(-26px, 20px, 0) scale(1.05);
-    }
-}
-
-@keyframes driftGrid {
-    0% {
-        background-position: 0 0;
+        transform: translate3d(25%, 10%, 0) rotate(-8deg);
+        opacity: 0.52;
     }
     100% {
-        background-position: 48px 48px;
+        transform: translate3d(-25%, -10%, 0) rotate(-8deg);
+        opacity: 0.25;
     }
 }
 
-@keyframes cardReveal {
-    0% {
-        opacity: 0;
-        transform: translateY(14px) scale(0.99);
-    }
-    100% {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
+.kavach-smooth-a {
+    animation: kavachFluidWaveA 20s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+    will-change: transform;
 }
 
-@keyframes pulseRing {
-    0% {
-        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45);
-    }
-    70% {
-        box-shadow: 0 0 0 12px rgba(239, 68, 68, 0);
-    }
-    100% {
-        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0);
-    }
+.kavach-smooth-b {
+    animation: kavachFluidWaveB 24s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+    will-change: transform;
 }
 
-.animate-float-slow {
-    animation: floatSlow 11s ease-in-out infinite;
-}
-
-.animate-float-reverse {
-    animation: floatReverse 13s ease-in-out infinite;
-}
-
-.animate-drift-grid {
-    animation: driftGrid 18s linear infinite;
-}
-
-.animate-card-reveal {
-    animation: cardReveal 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-mic-pulse {
-    animation: pulseRing 1.5s infinite;
+.kavach-smooth-sheen {
+    animation: kavachAuroraSheen 18s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+    will-change: transform, opacity;
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .animate-float-slow,
-    .animate-float-reverse,
-    .animate-drift-grid,
-    .animate-card-reveal,
-    .animate-mic-pulse {
-        animation: none !important;
+    .kavach-smooth-a,
+    .kavach-smooth-b,
+    .kavach-smooth-sheen {
+        animation: none;
     }
 }
