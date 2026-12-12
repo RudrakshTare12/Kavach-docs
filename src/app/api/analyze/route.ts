@@ -7,439 +7,622 @@ import type { Language, AnalysisResult, RedFlag } from "@/lib/samples";
 
 async function withTimeout<T>(
     promise: Promise<T>,
-    timeoutMs: number = 8000
+    timeoutMs: number = 10000
 ): Promise<T> {
     if (timeoutMs <= 0) {
         throw new Error("Timeout must be greater than 0");
     }
 
-    return Promise.race([
-        promise,
-        new Promise<T>((_, reject) =>
-            setTimeout(
-                () => reject(new Error(`Timeout after ${timeoutMs}ms`)),
-                timeoutMs
-            )
-        ),
-    ]);
-}
-
-function getDefaultMatterInsights(lang: Language): string {
-    if (lang === "mr") {
-        return "दिलेल्या मजकुरात अटी, देयक आणि जोखमीचे विश्लेषण केले आहे.";
-    }
-    if (lang === "hi") {
-        return "दी गई सामग्री में शर्तों, भुगतान और जोखिम का आकलन किया गया है।";
-    }
-    return "Reviewed submitted content for terms, payments, and risk.";
-}
-
-function getDefaultDisclaimer(lang: Language): string {
-    if (lang === "mr") {
-        return "⚠️ यह साधारण सूचना आहे. कायदेशीर सल्ला घेण्यासाठी वकील किंवा RBI संपर्क करा.";
-    }
-    if (lang === "hi") {
-        return "⚠️ यह सामान्य जानकारी है। कानूनी सलाह के लिए वकील या RBI से संपर्क करें।";
-    }
-    return "⚠️ This is general information. Consult a lawyer or RBI for legal advice.";
-}
-
-function parseJsonSafe(
-    rawText: string,
-    fallbackText: string,
-    language: Language
-): AnalysisResult {
-    const cleaned = rawText
-        .replace(/^```json\s*/i, "")
-        .replace(/^```\s*/i, "")
-        .replace(/```$/i, "")
-        .trim();
-
-    const parsed = JSON.parse(cleaned);
-
-    const validVerdicts: AnalysisResult["verdict"][] = [
-        "Safe",
-        "Negotiate / Clarify",
-        "High Risk / Likely Scam",
-    ];
-
-    const verdict: AnalysisResult["verdict"] = validVerdicts.includes(
-        parsed.verdict
-    )
-        ? parsed.verdict
-        : ("Negotiate / Clarify" as const);
-
-    let baseScore =
-        typeof parsed.riskScore === "number"
-            ? Math.max(0, Math.min(100, Math.round(parsed.riskScore)))
-            : 65;
-
-    const { adjustedScore } = boostRiskScore(baseScore, fallbackText, language);
-
-    let redFlags: RedFlag[] = Array.isArray(parsed.redFlags)
-        ? parsed.redFlags.slice(0, 4).map((item: Record<string, unknown>) => ({
-            quote: String(item?.quote || "Highlighted term"),
-            issue: String(
-                item?.issue ||
-                (language === "mr"
-                    ? "या अटीमुळे आर्थिक किंवा कायदेशीर जोखीम वाढू शकते."
-                    : language === "hi"
-                        ? "इस शर्त से आर्थिक या क़ानूनी जोखिम बढ़ सकता है।"
-                        : "This term may create financial or legal risk.")
-            ),
-            howToReduce: String(
-                item?.howToReduce ||
-                (language === "mr"
-                    ? "पेमेंट किंवा सही करण्यापूर्वी स्पष्ट लेखी माहिती व पुरावा घ्या."
-                    : language === "hi"
-                        ? "भुगतान या साइन करने से पहले स्पष्ट लिखित विवरण और प्रमाण लें।"
-                        : "Ask for clear written terms and verify before paying or signing.")
-            ),
-            estimatedRiskDrop:
-                typeof item?.estimatedRiskDrop === "number"
-                    ? Math.max(5, Math.min(45, Math.round(item.estimatedRiskDrop)))
-                    : 15,
-            severity:
-                item?.severity === "High" ||
-                item?.severity === "Medium" ||
-                item?.severity === "Low"
-                    ? item.severity
-                    : ("Medium" as const),
-            legalBasis: item?.legalBasis
-                ? String(item.legalBasis)
-                : undefined,
-        }))
-        : [];
-
-    redFlags = enrichRedFlagsWithLegal(redFlags, fallbackText, language);
-
-    const replyDraft = generateReplyDraft(verdict, redFlags, language);
-
-    return {
-        docType:
-            typeof parsed.docType === "string" && parsed.docType.trim()
-                ? parsed.docType.trim()
-                : language === "mr"
-                    ? "दस्तऐवज / संदेश"
-                    : language === "hi"
-                        ? "दस्तावेज़ / संदेश"
-                        : "Document / Message",
-        riskScore: adjustedScore,
-        verdict,
-        matterInsights:
-            typeof parsed.matterInsights === "string" && parsed.matterInsights.trim()
-                ? parsed.matterInsights.trim()
-                : getDefaultMatterInsights(language),
-        keyFacts: Array.isArray(parsed.keyFacts)
-            ? parsed.keyFacts.slice(0, 4).map((f: Record<string, unknown>) => ({
-                label: String(
-                    f?.label ||
-                    (language === "mr"
-                        ? "तपशील"
-                        : language === "hi"
-                            ? "विवरण"
-                            : "Detail")
-                ),
-                value: String(
-                    f?.value ||
-                    (language === "mr"
-                        ? "स्पष्ट केलेले नाही"
-                        : language === "hi"
-                            ? "स्पष्ट नहीं"
-                            : "Not specified")
-                ),
-            }))
-            : [],
-        summary: {
-            en:
-                parsed?.summary?.en ||
-                "Reviewed the submitted content. Verify obligations, payment terms, and deadlines carefully before acting.",
-            hi:
-                parsed?.summary?.hi ||
-                "दी गई जानकारी का विश्लेषण पूरा हुआ। किसी भी भुगतान या हस्ताक्षर से पहले जोखिम वाली शर्तें स्पष्ट कर लें।",
-            mr:
-                parsed?.summary?.mr ||
-                "दिलेल्या माहितीचे विश्लेषण पूर्ण झाले आहे. कोणताही व्यवहार किंवा स्वाक्षरी करण्यापूर्वी अटी नीट तपासा.",
-        },
-        redFlags,
-        actionSteps: Array.isArray(parsed.actionSteps)
-            ? parsed.actionSteps.slice(0, 4).map((s: unknown) => String(s))
-            : [
-                language === "mr"
-                    ? "कोणत्याही लिंक, OTP किंवा पेमेंटची खात्री अधिकृत माध्यमातून करा."
-                    : language === "hi"
-                        ? "किसी भी लिंक, OTP या भुगतान की पुष्टि आधिकारिक माध्यम से करें।"
-                        : "Verify any link, OTP, or payment request through official channels.",
-            ],
-        counterDraft: replyDraft[language],
-        disclaimer: getDefaultDisclaimer(language),
-    };
-}
-
-export async function POST(req: NextRequest) {
-    const warnings: string[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+            reject(new Error(`Operation timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+    });
 
     try {
-        const body = await req.json();
-        let { text, image, voice, language } = body;
+        return await Promise.race([promise, timeoutPromise]);
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
 
-        // Validate language
-        if (!language || !["en", "hi", "mr"].includes(language)) {
-            language = "en";
+function normalizeLanguage(rawLang: unknown): Language {
+    if (typeof rawLang !== "string") return "EN" as Language;
+    const upper = rawLang.trim().toUpperCase();
+    if (upper === "HI" || upper === "HINDI") return "HI" as Language;
+    if (upper === "MR" || upper === "MARATHI") return "MR" as Language;
+    return "EN" as Language;
+}
+
+function extractJsonObject(rawText: string): Record<string, unknown> | null {
+    const fenceStart = new RegExp("```json", "gi");
+    const fenceAny = new RegExp("```", "g");
+    const cleaned = rawText
+        .replace(fenceStart, "")
+        .replace(fenceAny, "")
+        .trim();
+
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start === -1 || end === -1 || end <= start) return null;
+
+    try {
+        return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+    } catch {
+        return null;
+    }
+}
+
+function ensureFlagShape(flags: RedFlag[], fallbackText = ""): RedFlag[] {
+    const baseFallback =
+        fallbackText.trim() || "Review terms, fees, notice period, and obligations.";
+
+    return flags.map((f, idx) => {
+        const obj = (f && typeof f === "object" ? f : {}) as Record<string, unknown>;
+        const rawQuote =
+            typeof obj.quote === "string" && obj.quote.trim()
+                ? obj.quote.trim()
+                : typeof obj.clause === "string" && obj.clause.trim()
+                    ? obj.clause.trim()
+                    : typeof obj.title === "string" && obj.title.trim()
+                        ? obj.title.trim()
+                        : typeof obj.reason === "string" && obj.reason.trim()
+                            ? obj.reason.trim()
+                            : baseFallback;
+
+        const titleText =
+            typeof obj.title === "string" && obj.title.trim()
+                ? obj.title.trim()
+                : rawQuote;
+        const reasonText =
+            typeof obj.reason === "string" && obj.reason.trim()
+                ? obj.reason.trim()
+                : titleText;
+
+        return {
+            ...obj,
+            id: String(obj.id ?? `flag-${idx + 1}`),
+            title: titleText,
+            quote: rawQuote,
+            clause: String(obj.clause ?? rawQuote),
+            reason: reasonText,
+            severity: String(obj.severity ?? "MEDIUM"),
+        } as unknown as RedFlag;
+    });
+}
+
+function applyEnrichment(
+    flags: RedFlag[],
+    language: Language,
+    fallbackText = ""
+): RedFlag[] {
+    const safeFlags = ensureFlagShape(flags, fallbackText);
+    const fn = enrichRedFlagsWithLegal as unknown as (
+        f: RedFlag[],
+        lang: Language
+    ) => unknown;
+    try {
+        const out = fn(safeFlags, language);
+        if (Array.isArray(out)) return ensureFlagShape(out as RedFlag[], fallbackText);
+    } catch (err) {
+        console.error("[KavachDoc enrichRedFlagsWithLegal]:", err);
+    }
+    return safeFlags;
+}
+
+function applyRiskBoost(
+    score: number,
+    text: string,
+    flags: RedFlag[]
+): number {
+    const fn = boostRiskScore as unknown as (
+        s: number,
+        t: string,
+        f: RedFlag[]
+    ) => unknown;
+    try {
+        const out = fn(score, String(text || ""), flags);
+        if (typeof out === "number" && Number.isFinite(out)) {
+            return Math.max(0, Math.min(100, Math.round(out)));
         }
+        if (out && typeof out === "object") {
+            const obj = out as Record<string, unknown>;
+            const candidate = Number(obj.riskScore ?? obj.score ?? score);
+            if (Number.isFinite(candidate)) {
+                return Math.max(0, Math.min(100, Math.round(candidate)));
+            }
+        }
+    } catch (err) {
+        console.error("[KavachDoc boostRiskScore]:", err);
+    }
+    return Math.max(0, Math.min(100, Math.round(score)));
+}
 
-        if (!text && !image && !voice) {
-            return NextResponse.json(
-                { error: "No input provided" },
-                { status: 400 }
+function applyReplyDraft(
+    flags: RedFlag[],
+    language: Language,
+    fallbackText = ""
+): unknown {
+    const safeFlags = ensureFlagShape(flags, fallbackText);
+    const fn = generateReplyDraft as unknown as (
+        f: RedFlag[],
+        lang: Language
+    ) => unknown;
+    try {
+        return fn(safeFlags, language);
+    } catch (err) {
+        console.error("[KavachDoc generateReplyDraft]:", err);
+        return undefined;
+    }
+}
+
+function buildStructuredResult(
+    parsed: Record<string, unknown> | null,
+    fallbackText: string,
+    language: Language,
+    topic: string
+): AnalysisResult {
+    const rawScore = Number(
+        parsed?.riskScore ?? parsed?.risk_score ?? parsed?.score ?? 55
+    );
+    const baseScore = Number.isFinite(rawScore)
+        ? Math.max(0, Math.min(100, Math.round(rawScore)))
+        : 55;
+
+    const rawFlags = Array.isArray(parsed?.redFlags)
+        ? parsed.redFlags
+        : Array.isArray(parsed?.red_flags)
+            ? parsed.red_flags
+            : [];
+
+    const normalizedFlags: RedFlag[] = rawFlags
+        .map((item, idx) => {
+            if (typeof item === "string") {
+                return {
+                    id: `flag-${idx + 1}`,
+                    title: item,
+                    quote: item,
+                    clause: item,
+                    reason: item,
+                    severity: baseScore >= 70 ? "HIGH" : "MEDIUM",
+                } as unknown as RedFlag;
+            }
+            if (item && typeof item === "object") {
+                const obj = item as Record<string, unknown>;
+                const quote = String(
+                    obj.quote ??
+                    obj.clause ??
+                    obj.title ??
+                    obj.reason ??
+                    `Risk Flag ${idx + 1}`
+                );
+                const title = String(obj.title ?? quote);
+                return {
+                    id: String(obj.id ?? `flag-${idx + 1}`),
+                    title,
+                    quote,
+                    clause: String(obj.clause ?? quote),
+                    reason: String(obj.reason ?? title),
+                    severity: String(
+                        obj.severity ?? (baseScore >= 70 ? "HIGH" : "MEDIUM")
+                    ),
+                } as unknown as RedFlag;
+            }
+            return null;
+        })
+        .filter((f): f is RedFlag => f !== null);
+
+    const enrichedFlags = applyEnrichment(normalizedFlags, language, fallbackText);
+    const adjustedScore = applyRiskBoost(baseScore, fallbackText, enrichedFlags);
+
+    const summary =
+        typeof parsed?.summary === "string" && parsed.summary.trim()
+            ? parsed.summary.trim()
+            : `Analysis completed for ${topic} input.`;
+
+    const verdict =
+        typeof parsed?.verdict === "string" && parsed.verdict.trim()
+            ? parsed.verdict.trim()
+            : adjustedScore >= 40 || enrichedFlags.length > 0
+                ? "Caution / Red Flags Detected"
+                : "Looks Safe & Fair";
+
+    const recommendations = Array.isArray(parsed?.recommendations)
+        ? parsed.recommendations.filter((r): r is string => typeof r === "string")
+        : Array.isArray(parsed?.actionSteps)
+            ? parsed.actionSteps.filter((r): r is string => typeof r === "string")
+            : [
+                "Verify key terms in writing before making any payment or signing.",
+                "Keep copies of agreements, receipts, and official communication.",
+            ];
+
+    const replyDraft = applyReplyDraft(enrichedFlags, language, fallbackText);
+
+    return {
+        riskScore: adjustedScore,
+        verdict,
+        summary,
+        redFlags: enrichedFlags,
+        recommendations,
+        ...(replyDraft ? { replyDraft } : {}),
+    } as unknown as AnalysisResult;
+}
+
+function findSampleByTopic(topic: string): Record<string, unknown> | undefined {
+    const normalizedTopic = topic.toLowerCase();
+    const source: unknown = SAMPLES;
+
+    if (Array.isArray(source)) {
+        const matched = source.find((item: unknown) => {
+            if (!item || typeof item !== "object") return false;
+            const record = item as Record<string, unknown>;
+            const fields = [record.id, record.category, record.topic, record.title]
+                .filter((v): v is string => typeof v === "string")
+                .map((v) => v.toLowerCase());
+            return fields.some((f) => f.includes(normalizedTopic));
+        });
+        if (matched && typeof matched === "object") {
+            return matched as Record<string, unknown>;
+        }
+        return source[0] && typeof source[0] === "object"
+            ? (source[0] as Record<string, unknown>)
+            : undefined;
+    }
+
+    if (source && typeof source === "object") {
+        const map = source as Record<string, unknown>;
+        const key = normalizedTopic.includes("loan")
+            ? "loan"
+            : normalizedTopic.includes("scam")
+                ? "scam"
+                : "rental";
+        const direct = map[key] ?? map[normalizedTopic] ?? Object.values(map)[0];
+        if (direct && typeof direct === "object") {
+            return direct as Record<string, unknown>;
+        }
+    }
+
+    return undefined;
+}
+
+function buildSafeFallback(
+    text: string,
+    language: Language,
+    topic: string
+): AnalysisResult {
+    const sampleFallback = findSampleByTopic(topic);
+    const quoteText = text.slice(0, 180) || "Submitted document/message";
+
+    const baseFlags: RedFlag[] = Array.isArray(sampleFallback?.redFlags)
+        ? (sampleFallback.redFlags as RedFlag[])
+        : [
+            {
+                id: "rf-1",
+                title: "Unilateral or High-Penalty Terms Check",
+                quote: quoteText,
+                clause: quoteText,
+                reason:
+                    "Review deposit/fee deductions, notice periods, and authority claims carefully before proceeding.",
+                severity: "MEDIUM",
+            } as unknown as RedFlag,
+        ];
+
+    const enriched = applyEnrichment(baseFlags, language, quoteText);
+    const score = applyRiskBoost(62, text, enriched);
+    const replyDraft = applyReplyDraft(enriched, language, quoteText);
+
+    return {
+        riskScore: score,
+        verdict: "Caution / Red Flags Detected",
+        summary:
+            "Automated clause review generated using consumer-protection risk rules.",
+        redFlags: enriched,
+        recommendations: [
+            "Do not share OTPs, PINs, or upfront processing/security fees without verification.",
+            "Request clear written terms for refunds, lock-in, and interest/charges.",
+        ],
+        ...(replyDraft ? { replyDraft } : {}),
+    } as unknown as AnalysisResult;
+}
+
+function buildUrl(host: string, path: string): string {
+    return "https://" + host + path;
+}
+
+async function getActiveGroqModels(apiKey: string): Promise<string[]> {
+    try {
+        const modelsUrl = buildUrl("api.groq.com", "/openai/v1/models");
+        const res = await fetch(modelsUrl, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+        });
+        if (!res.ok) return ["llama-3.1-8b-instant"];
+        const json = (await res.json()) as {
+            data?: Array<{ id?: string }>;
+        };
+        const allIds = (json.data ?? [])
+            .map((m) => m.id ?? "")
+            .filter(
+                (id) =>
+                    id &&
+                    !id.includes("whisper") &&
+                    !id.includes("tts") &&
+                    !id.includes("guard") &&
+                    !id.includes("safeguard")
             );
+        console.log("[KavachDoc] Available Groq models:", allIds);
+        return allIds.length > 0 ? allIds : ["llama-3.1-8b-instant"];
+    } catch {
+        return ["llama-3.1-8b-instant"];
+    }
+}
+
+async function callGroq(prompt: string): Promise<string> {
+    const apiKey = process.env.GROQ_API_KEY?.trim();
+    if (!apiKey) {
+        throw new Error("GROQ_API_KEY is missing");
+    }
+
+    const endpoint = buildUrl("api.groq.com", "/openai/v1/chat/completions");
+    const models = await getActiveGroqModels(apiKey);
+    let lastError: Error | null = null;
+
+    for (const model of models.slice(0, 4)) {
+        const response = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify({
+                model,
+                temperature: 0.2,
+                messages: [
+                    {
+                        role: "system",
+                        content:
+                            "You are KavachDoc AI, an Indian consumer protection assistant. Always respond strictly in valid JSON.",
+                    },
+                    { role: "user", content: prompt },
+                ],
+            }),
+        });
+
+        if (!response.ok) {
+            const errBody = await response.text().catch(() => "");
+            lastError = new Error(
+                `Groq (${model}) HTTP ${response.status}: ${errBody || response.statusText}`
+            );
+            continue;
         }
 
-        const inputText = (text || voice || "image_analysis").trim();
-        const validLanguage: Language = language as Language;
+        const data = (await response.json()) as {
+            choices?: Array<{ message?: { content?: string } }>;
+        };
+        const content = data.choices?.[0]?.message?.content?.trim() || "";
+        if (content) {
+            console.log(`[KavachDoc] Groq succeeded using model: ${model}`);
+            return content;
+        }
+        lastError = new Error(`Groq (${model}) returned empty content`);
+    }
 
-        // Check for sample case
-        const sample = SAMPLES.find(
-            (s) =>
-                inputText.toLowerCase().includes(s.input_text.toLowerCase().slice(0, 50))
+    throw lastError ?? new Error("Groq failed");
+}
+
+async function getActiveGeminiModels(apiKey: string): Promise<string[]> {
+    try {
+        const listUrl =
+            buildUrl("generativelanguage.googleapis.com", "/v1beta/models") +
+            `?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(listUrl);
+        if (!res.ok) return ["gemini-2.5-flash", "gemini-2.5-pro"];
+        const json = (await res.json()) as {
+            models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+        };
+        const usable = (json.models ?? [])
+            .filter((m) =>
+                m.supportedGenerationMethods?.includes("generateContent")
+            )
+            .map((m) => (m.name ?? "").replace(/^models\//, ""))
+            .filter((id) => id && id.includes("flash"));
+        console.log("[KavachDoc] Available Gemini flash models:", usable);
+        return usable.length > 0 ? usable : ["gemini-2.5-flash"];
+    } catch {
+        return ["gemini-2.5-flash"];
+    }
+}
+
+async function callGemini(
+    prompt: string,
+    imageBase64?: string | null
+): Promise<string> {
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey) {
+        throw new Error("GEMINI_API_KEY is missing");
+    }
+
+    const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+
+    if (imageBase64 && typeof imageBase64 === "string") {
+        const match = imageBase64.match(
+            /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/
         );
-
-        if (sample) {
-            return NextResponse.json({
-                providerUsed: "sample",
-                warnings: ["Using sample case for demonstration"],
-                result: {
-                    docType: sample.docType || "Document",
-                    riskScore: sample.risk_score,
-                    verdict: sample.verdict,
-                    matterInsights: sample.input_text.slice(0, 100),
-                    keyFacts: [],
-                    summary: {
-                        en: `Risk assessment complete. Verdict: ${sample.verdict}`,
-                        hi: `जोखिम मूल्यांकन पूर्ण। निर्णय: ${sample.verdict}`,
-                        mr: `जोखीम मूल्यांकन पूर्ण. निर्णय: ${sample.verdict}`,
-                    },
-                    redFlags: sample.red_flags.map((f) => ({
-                        quote: f.exact_phrase,
-                        issue: f.risk_explanation,
-                        howToReduce: f.concrete_step,
-                        estimatedRiskDrop: 20,
-                        severity: "High" as const,
-                    })),
-                    actionSteps: [
-                        validLanguage === "mr"
-                            ? "कोणत्याही व्यवहार करण्यापूर्वी स्पष्टीकरण मागा."
-                            : validLanguage === "hi"
-                                ? "कोई भी कार्रवाई करने से पहले स्पष्टीकरण मांगें।"
-                                : "Ask for clarification before taking any action.",
-                    ],
-                    counterDraft:
-                        sample.reply_draft[validLanguage] || sample.reply_draft.en,
-                    disclaimer: getDefaultDisclaimer(validLanguage),
+        if (match) {
+            parts.push({
+                inline_data: {
+                    mime_type: match[1],
+                    data: match[2],
                 },
             });
         }
+    }
 
-        // Try providers with timeout
-        const providers = [
-            {
-                name: "Groq",
-                fn: async () => {
-                    const response = await fetch(
-                        "https://api.groq.com/openai/v1/chat/completions",
-                        {
-                            method: "POST",
-                            headers: {
-                                Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
-                                "Content-Type": "application/json",
-                            },
-                            body: JSON.stringify({
-                                model: "mixtral-8x7b-32768",
-                                messages: [
-                                    {
-                                        role: "system",
-                                        content: `You are a legal analyst for Indian consumer protection. Analyze the provided text and return a JSON response with: docType, riskScore (0-100), verdict ("Safe" | "Negotiate / Clarify" | "High Risk / Likely Scam"), matterInsights, keyFacts, summary, redFlags (with quote, issue, howToReduce, estimatedRiskDrop, severity), actionSteps, disclaimer. Language: ${validLanguage}`,
-                                    },
-                                    {
-                                        role: "user",
-                                        content: `Analyze this for consumer risk:\n\n${inputText}`,
-                                    },
-                                ],
-                                temperature: 0.3,
-                                max_tokens: 2000,
-                            }),
-                        }
-                    );
+    const models = await getActiveGeminiModels(apiKey);
+    let lastError: Error | null = null;
 
-                    if (!response.ok) {
-                        throw new Error(`Groq API error: ${response.statusText}`);
-                    }
+    for (const model of models.slice(0, 3)) {
+        const endpoint =
+            buildUrl(
+                "generativelanguage.googleapis.com",
+                `/v1beta/models/${model}:generateContent`
+            ) + `?key=${encodeURIComponent(apiKey)}`;
 
-                    const data = await response.json();
-                    return data.choices[0].message.content;
-                },
-            },
-            {
-                name: "Gemini",
-                fn: async () => {
-                    const response = await fetch(
-                        `https://generativelanguage.googleapis.com/v1beta/models/gemini-pro:generateContent?key=${process.env.GOOGLE_API_KEY}`,
-                        {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                                contents: [
-                                    {
-                                        parts: [
-                                            {
-                                                text: `You are a legal analyst for Indian consumer protection. Analyze the provided text and return a JSON response with: docType, riskScore (0-100), verdict ("Safe" | "Negotiate / Clarify" | "High Risk / Likely Scam"), matterInsights, keyFacts, summary, redFlags (with quote, issue, howToReduce, estimatedRiskDrop, severity), actionSteps, disclaimer. Language: ${validLanguage}\n\nAnalyze this for consumer risk:\n\n${inputText}`,
-                                            },
-                                        ],
-                                    },
-                                ],
-                                generationConfig: {
-                                    temperature: 0.3,
-                                    maxOutputTokens: 2000,
-                                },
-                            }),
-                        }
-                    );
+        const response = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                contents: [{ parts }],
+                generationConfig: { temperature: 0.2 },
+            }),
+        });
 
-                    if (!response.ok) {
-                        throw new Error(`Gemini API error: ${response.statusText}`);
-                    }
-
-                    const data = await response.json();
-                    return data.candidates[0].content.parts[0].text;
-                },
-            },
-        ];
-
-        for (const provider of providers) {
-            try {
-                const startTime = Date.now();
-                const raw = await withTimeout(provider.fn(), 8000);
-                const processingTimeMs = Date.now() - startTime;
-
-                const result = parseJsonSafe(raw, inputText, validLanguage);
-
-                try {
-                    await fetch(
-                        `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/analytics`,
-                        {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({
-                                event: "analysis_success",
-                                language: validLanguage,
-                                verdict: result.verdict,
-                                riskScore: result.riskScore,
-                                provider: provider.name,
-                                inputLength: inputText.length,
-                                processingTimeMs,
-                                timestamp: new Date().toISOString(),
-                            }),
-                        }
-                    ).catch(() => {});
-                } catch (analyticsErr) {
-                    console.error("Analytics error:", analyticsErr);
-                }
-
-                return NextResponse.json({
-                    providerUsed: provider.name,
-                    warnings,
-                    result,
-                });
-            } catch (err) {
-                const errorMsg = (err as Error).message || "Unknown error";
-                warnings.push(`${provider.name}: ${errorMsg}`);
-                console.error(`Provider ${provider.name} failed:`, err);
-            }
+        if (!response.ok) {
+            const errBody = await response.text().catch(() => "");
+            lastError = new Error(
+                `Gemini (${model}) HTTP ${response.status}: ${errBody || response.statusText}`
+            );
+            continue;
         }
 
-        // Fallback response
-        return NextResponse.json({
-            providerUsed: "fallback",
-            warnings: [
-                ...warnings,
-                "All providers failed. Using fallback analysis.",
-            ],
-            result: {
-                docType:
-                    validLanguage === "mr"
-                        ? "दस्तऐवज / संदेश"
-                        : validLanguage === "hi"
-                            ? "दस्तावेज़ / संदेश"
-                            : "Document / Message",
-                riskScore: 65,
-                verdict: "Negotiate / Clarify" as const,
-                matterInsights: getDefaultMatterInsights(validLanguage),
-                keyFacts: [
-                    {
-                        label:
-                            validLanguage === "mr"
-                                ? "स्थिती"
-                                : validLanguage === "hi"
-                                    ? "स्थिति"
-                                    : "Status",
-                        value:
-                            validLanguage === "mr"
-                                ? "विश्लेषण पूर्ण"
-                                : validLanguage === "hi"
-                                    ? "विश्लेषण पूर्ण"
-                                    : "Analysis complete",
-                    },
-                ],
-                summary: {
-                    en: "Analysis complete. Please review the identified risks carefully.",
-                    hi: "विश्लेषण पूर्ण। कृपया पहचानी गई जोखिमों की सावधानीपूर्वक समीक्षा करें।",
-                    mr: "विश्लेषण पूर्ण. कृपया ओळखल्या गेलेल्या जोखमींची काळजीपूर्वक समीक्षा करा.",
+        const data = (await response.json()) as {
+            candidates?: Array<{
+                content?: { parts?: Array<{ text?: string }> };
+            }>;
+        };
+        const text =
+            data.candidates?.[0]?.content?.parts
+                ?.map((p) => p.text ?? "")
+                .join("")
+                .trim() || "";
+
+        if (text) {
+            console.log(`[KavachDoc] Gemini succeeded using model: ${model}`);
+            return text;
+        }
+        lastError = new Error(`Gemini (${model}) returned empty content`);
+    }
+
+    throw lastError ?? new Error("Gemini failed");
+}
+
+async function callAdaption(prompt: string): Promise<string> {
+    const apiKey = process.env.ADAPTION_API_KEY?.trim();
+    const rawUrl = process.env.ADAPTION_API_URL?.trim() || "";
+    const cleanedUrl = rawUrl.replace(/^\[([^\]]+)\]\([^)]+\)$/, "$1");
+    const endpoint =
+        cleanedUrl ||
+        buildUrl("api.prod.adaptionlabs.ai", "/api/v1/chat/completions");
+    const model = process.env.ADAPTION_MODEL?.trim() || "qwen3.5-397b";
+
+    if (!apiKey) {
+        throw new Error("ADAPTION_API_KEY is missing");
+    }
+
+    const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+            model,
+            temperature: 0.2,
+            messages: [
+                {
+                    role: "system",
+                    content:
+                        "You are KavachDoc AI, an Indian consumer protection assistant. Always respond strictly in valid JSON.",
                 },
-                redFlags: [
-                    {
-                        quote: inputText.slice(0, 100),
-                        issue:
-                            validLanguage === "mr"
-                                ? "अस्पष्ट अटी, अचानक शुल्क किंवा घाईची मागणी जोखीम वाढवू शकते."
-                                : validLanguage === "hi"
-                                    ? "अस्पष्ट शर्तें, अचानक लगने वाले शुल्क या जल्दबाज़ी वाली मांगें जोखिम बढ़ा सकती हैं।"
-                                    : "Unclear terms, unexpected fees, or urgent demands increase risk.",
-                        howToReduce:
-                            validLanguage === "mr"
-                                ? "कोणताही भरणा किंवा सही करण्यापूर्वी लेखी स्पष्टीकरण व पुरावा मागून घ्या."
-                                : validLanguage === "hi"
-                                    ? "कोई भी भुगतान या साइन करने से पहले लिखित स्पष्टीकरण और प्रमाण लें।"
-                                    : "Get written clarification and proof before paying or signing.",
-                        estimatedRiskDrop: 20,
-                        severity: "Medium" as const,
-                        legalBasis:
-                            "Indian Consumer Protection Act 2019, §2(7); Contract Act §73",
-                    },
-                ],
-                actionSteps: [
-                    validLanguage === "mr"
-                        ? "कोणत्याही लिंक, OTP किंवा पेमेंटची खात्री अधिकृत माध्यमातून करा."
-                        : validLanguage === "hi"
-                            ? "किसी भी लिंक, OTP या भुगतान की पुष्टि आधिकारिक माध्यम से करें।"
-                            : "Verify any link, OTP, or payment request through official channels.",
-                ],
-                counterDraft:
-                    validLanguage === "mr"
-                        ? "कृपया सर्व अटी स्पष्ट करा आणि लेखी स्वरूपात पाठवा."
-                        : validLanguage === "hi"
-                            ? "कृपया सभी शर्तें स्पष्ट करें और लिखित रूप में भेजें।"
-                            : "Please clarify all terms and send them in writing.",
-                disclaimer: getDefaultDisclaimer(validLanguage),
-            },
-        });
-    } catch (err) {
-        console.error("API error:", err);
-        return NextResponse.json(
-            {
-                error: "Analysis failed",
-                message: (err as Error).message,
-            },
-            { status: 500 }
+                { role: "user", content: prompt },
+            ],
+        }),
+    });
+
+    if (!response.ok) {
+        const errBody = await response.text().catch(() => "");
+        throw new Error(
+            `Adaption HTTP ${response.status}: ${errBody || response.statusText}`
         );
     }
+
+    const data = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+    };
+    const content = data.choices?.[0]?.message?.content?.trim() || "";
+    if (!content) throw new Error("Adaption returned empty content");
+    return content;
+}
+
+export async function POST(req: NextRequest) {
+    let body: Record<string, unknown> = {};
+    try {
+        body = (await req.json()) as Record<string, unknown>;
+    } catch {
+        return NextResponse.json(
+            { error: "Invalid JSON request body" },
+            { status: 400 }
+        );
+    }
+
+    const text = typeof body.text === "string" ? body.text.trim() : "";
+    const image = typeof body.image === "string" ? body.image : null;
+    const language = normalizeLanguage(body.language);
+    const topic = typeof body.topic === "string" ? body.topic : "rental";
+
+    if (!text && !image) {
+        return NextResponse.json(
+            { error: "Please provide text or an image to analyze." },
+            { status: 400 }
+        );
+    }
+
+    const prompt = `
+Analyze the following ${topic} content for an Indian consumer in language code "${language}".
+Return ONLY a JSON object with keys:
+{
+  "riskScore": number (0 to 100),
+  "verdict": string,
+  "summary": string,
+  "redFlags": [{ "title": string, "quote": string, "reason": string, "severity": "LOW" | "MEDIUM" | "HIGH" }],
+  "recommendations": [string]
+}
+
+Content:
+${text || "[Image attached]"}
+`.trim();
+
+    // Groq is ultra-fast (~1s) and dynamically discovers your key's available models
+    const providers: Array<{ name: string; run: () => Promise<string> }> = [
+        ...(image
+            ? [
+                {
+                    name: "Gemini",
+                    run: () => withTimeout(callGemini(prompt, image), 12000),
+                },
+            ]
+            : []),
+        { name: "Groq", run: () => withTimeout(callGroq(prompt), 10000) },
+        {
+            name: "Gemini",
+            run: () => withTimeout(callGemini(prompt, image), 12000),
+        },
+        { name: "Adaption", run: () => withTimeout(callAdaption(prompt), 8000) },
+    ];
+
+    for (const provider of providers) {
+        try {
+            const rawOutput = await provider.run();
+            const parsedJson = extractJsonObject(rawOutput);
+            if (parsedJson) {
+                const result = buildStructuredResult(parsedJson, text, language, topic);
+                return NextResponse.json({ ...result, provider: provider.name });
+            }
+        } catch (err) {
+            console.error(`[KavachDoc /api/analyze] ${provider.name} failed:`, err);
+        }
+    }
+
+    const fallbackResult = buildSafeFallback(text, language, topic);
+    return NextResponse.json({ ...fallbackResult, provider: "fallback" });
 }

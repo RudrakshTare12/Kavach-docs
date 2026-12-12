@@ -27,17 +27,20 @@ export function generateReplyDraft(
 
     let category: "rental" | "loan" | "scam" = "loan";
     if (redFlags.length > 0) {
-        const firstQuote = redFlags[0].quote.toLowerCase();
+        const firstFlag = redFlags[0] as unknown as Record<string, unknown> | undefined;
+        const firstquote = String(
+            firstFlag?.quote ?? firstFlag?.clause ?? firstFlag?.title ?? ""
+        ).toLowerCase();
         if (
-            firstQuote.includes("rent") ||
-            firstQuote.includes("deposit") ||
-            firstQuote.includes("eviction")
+            firstquote.includes("rent") ||
+            firstquote.includes("deposit") ||
+            firstquote.includes("eviction")
         ) {
             category = "rental";
         } else if (
-            firstQuote.includes("scam") ||
-            firstQuote.includes("parcel") ||
-            firstQuote.includes("otp")
+            firstquote.includes("scam") ||
+            firstquote.includes("parcel") ||
+            firstquote.includes("otp")
         ) {
             category = "scam";
         }
