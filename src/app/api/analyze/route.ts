@@ -35,6 +35,81 @@ function normalizeLanguage(rawLang: unknown): Language {
     return "EN" as Language;
 }
 
+function getLocalizedStrings(language: Language, topic: string) {
+    const langCode = String(language).toUpperCase();
+    const cleanTopic = topic || "rental";
+
+    if (langCode === "MR") {
+        return {
+            languageLabel: "Marathi (मराठी - देवनागरी लिपी)",
+            promptRule:
+                "CRITICAL: Write ALL text fields ('verdict', 'summary', every 'redFlags[].title', every 'redFlags[].reason', and every item in 'recommendations') strictly in natural, clear Marathi (Devanagari script). Only keep short exact quoted phrases from the user's input inside 'quote' if helpful.",
+            defaultSummary: `${cleanTopic} मजकुराचे ग्राहक संरक्षण दृष्टिकोनातून विश्लेषण पूर्ण झाले आहे.`,
+            fallbackSummary:
+                "ग्राहक संरक्षण जोखीम नियमांवर आधारित स्वयंचलित मजकूर तपासणी तयार केली आहे.",
+            cautionVerdict: "सावधानता / संभाव्य धोके आढळले",
+            safeVerdict: "सध्या सुरक्षित व संतुलित वाटते",
+            defaultFlagTitle: "एकतर्फी किंवा कडक अटींची तपासणी",
+            defaultFlagReason:
+                "पैसे देण्यापूर्वी किंवा स्वाक्षरी करण्यापूर्वी डिपॉझिट कपात, नोटीस कालावधी आणि दंड/शुल्क अटी काळजीपूर्वक तपासा.",
+            defaultRecommendations: [
+                "कोणतेही शुल्क, डिपॉझिट किंवा पेमेंट करण्यापूर्वी महत्त्वाच्या अटी लेखी स्वरूपात तपासा.",
+                "करार, पावत्या आणि सर्व अधिकृत संवादाच्या प्रती जतन करून ठेवा.",
+            ],
+            fallbackRecommendations: [
+                "पडताळणीशिवाय OTP, PIN किंवा आगाऊ शुल्क/डिपॉझिट देऊ नका.",
+                "परतावा, लॉक-इन कालावधी आणि व्याज/शुल्काबाबत स्पष्ट लेखी अटी मागवा.",
+            ],
+        };
+    }
+
+    if (langCode === "HI") {
+        return {
+            languageLabel: "Hindi (हिन्दी - देवनागरी लिपि)",
+            promptRule:
+                "CRITICAL: Write ALL text fields ('verdict', 'summary', every 'redFlags[].title', every 'redFlags[].reason', and every item in 'recommendations') strictly in natural, clear Hindi (Devanagari script). Only keep short exact quoted phrases from the user's input inside 'quote' if helpful.",
+            defaultSummary: `${cleanTopic} विवरण का उपभोक्ता सुरक्षा के नज़रिए से विश्लेषण पूरा हुआ।`,
+            fallbackSummary:
+                "उपभोक्ता सुरक्षा जोखिम नियमों के आधार पर स्वचालित समीक्षा तैयार की गई है।",
+            cautionVerdict: "सावधानी / संभावित जोखिम मिले",
+            safeVerdict: "सामान्यतः सुरक्षित और संतुलित",
+            defaultFlagTitle: "एकतरफा या सख्त शर्तों की जांच",
+            defaultFlagReason:
+                "भुगतान या हस्ताक्षर करने से पहले डिपॉज़िट कटौती, नोटिस अवधि और जुर्माने/शुल्क की शर्तें ध्यान से जांचें।",
+            defaultRecommendations: [
+                "भुगतान या समझौते पर हस्ताक्षर करने से पहले मुख्य शर्तें लिखित में सत्यापित करें।",
+                "अनुबंध, रसीदों और आधिकारिक बातचीत की प्रतियां सुरक्षित रखें।",
+            ],
+            fallbackRecommendations: [
+                "सत्यापन के बिना OTP, PIN या अग्रिम शुल्क/डिपॉज़िट साझा न करें।",
+                "रिफंड, लॉक-इन अवधि और शुल्क/ब्याज की स्पष्ट लिखित शर्तें मांगें।",
+            ],
+        };
+    }
+
+    return {
+        languageLabel: "English",
+        promptRule:
+            "Write ALL text fields ('verdict', 'summary', every 'redFlags[].title', every 'redFlags[].reason', and every item in 'recommendations') clearly in English.",
+        defaultSummary: `Analysis completed for ${cleanTopic} input.`,
+        fallbackSummary:
+            "Automated clause review generated using consumer-protection risk rules.",
+        cautionVerdict: "Caution / Red Flags Detected",
+        safeVerdict: "Looks Safe & Fair",
+        defaultFlagTitle: "Unilateral or High-Penalty Terms Check",
+        defaultFlagReason:
+            "Review deposit/fee deductions, notice periods, and authority claims carefully before proceeding.",
+        defaultRecommendations: [
+            "Verify key terms in writing before making any payment or signing.",
+            "Keep copies of agreements, receipts, and official communication.",
+        ],
+        fallbackRecommendations: [
+            "Do not share OTPs, PINs, or upfront processing/security fees without verification.",
+            "Request clear written terms for refunds, lock-in, and interest/charges.",
+        ],
+    };
+}
+
 function extractJsonObject(rawText: string): Record<string, unknown> | null {
     const fenceStart = new RegExp("```json", "gi");
     const fenceAny = new RegExp("```", "g");
@@ -54,9 +129,14 @@ function extractJsonObject(rawText: string): Record<string, unknown> | null {
     }
 }
 
-function ensureFlagShape(flags: RedFlag[], fallbackText = ""): RedFlag[] {
-    const baseFallback =
-        fallbackText.trim() || "Review terms, fees, notice period, and obligations.";
+function ensureFlagShape(
+    flags: RedFlag[],
+    language: Language,
+    topic: string,
+    fallbackText = ""
+): RedFlag[] {
+    const strings = getLocalizedStrings(language, topic);
+    const baseFallback = fallbackText.trim() || strings.defaultFlagReason;
 
     return flags.map((f, idx) => {
         const obj = (f && typeof f === "object" ? f : {}) as Record<string, unknown>;
@@ -74,11 +154,11 @@ function ensureFlagShape(flags: RedFlag[], fallbackText = ""): RedFlag[] {
         const titleText =
             typeof obj.title === "string" && obj.title.trim()
                 ? obj.title.trim()
-                : rawQuote;
+                : strings.defaultFlagTitle;
         const reasonText =
             typeof obj.reason === "string" && obj.reason.trim()
                 ? obj.reason.trim()
-                : titleText;
+                : baseFallback;
 
         return {
             ...obj,
@@ -95,16 +175,19 @@ function ensureFlagShape(flags: RedFlag[], fallbackText = ""): RedFlag[] {
 function applyEnrichment(
     flags: RedFlag[],
     language: Language,
+    topic: string,
     fallbackText = ""
 ): RedFlag[] {
-    const safeFlags = ensureFlagShape(flags, fallbackText);
+    const safeFlags = ensureFlagShape(flags, language, topic, fallbackText);
     const fn = enrichRedFlagsWithLegal as unknown as (
         f: RedFlag[],
         lang: Language
     ) => unknown;
     try {
         const out = fn(safeFlags, language);
-        if (Array.isArray(out)) return ensureFlagShape(out as RedFlag[], fallbackText);
+        if (Array.isArray(out)) {
+            return ensureFlagShape(out as RedFlag[], language, topic, fallbackText);
+        }
     } catch (err) {
         console.error("[KavachDoc enrichRedFlagsWithLegal]:", err);
     }
@@ -140,17 +223,20 @@ function applyRiskBoost(
 }
 
 function applyReplyDraft(
+    verdict: string,
     flags: RedFlag[],
     language: Language,
+    topic: string,
     fallbackText = ""
 ): unknown {
-    const safeFlags = ensureFlagShape(flags, fallbackText);
+    const safeFlags = ensureFlagShape(flags, language, topic, fallbackText);
     const fn = generateReplyDraft as unknown as (
+        v: string,
         f: RedFlag[],
         lang: Language
     ) => unknown;
     try {
-        return fn(safeFlags, language);
+        return fn(verdict, safeFlags, language);
     } catch (err) {
         console.error("[KavachDoc generateReplyDraft]:", err);
         return undefined;
@@ -163,6 +249,7 @@ function buildStructuredResult(
     language: Language,
     topic: string
 ): AnalysisResult {
+    const strings = getLocalizedStrings(language, topic);
     const rawScore = Number(
         parsed?.riskScore ?? parsed?.risk_score ?? parsed?.score ?? 55
     );
@@ -181,7 +268,7 @@ function buildStructuredResult(
             if (typeof item === "string") {
                 return {
                     id: `flag-${idx + 1}`,
-                    title: item,
+                    title: strings.defaultFlagTitle,
                     quote: item,
                     clause: item,
                     reason: item,
@@ -195,9 +282,9 @@ function buildStructuredResult(
                     obj.clause ??
                     obj.title ??
                     obj.reason ??
-                    `Risk Flag ${idx + 1}`
+                    strings.defaultFlagTitle
                 );
-                const title = String(obj.title ?? quote);
+                const title = String(obj.title ?? strings.defaultFlagTitle);
                 return {
                     id: String(obj.id ?? `flag-${idx + 1}`),
                     title,
@@ -213,31 +300,46 @@ function buildStructuredResult(
         })
         .filter((f): f is RedFlag => f !== null);
 
-    const enrichedFlags = applyEnrichment(normalizedFlags, language, fallbackText);
+    const enrichedFlags = applyEnrichment(
+        normalizedFlags,
+        language,
+        topic,
+        fallbackText
+    );
     const adjustedScore = applyRiskBoost(baseScore, fallbackText, enrichedFlags);
 
     const summary =
         typeof parsed?.summary === "string" && parsed.summary.trim()
             ? parsed.summary.trim()
-            : `Analysis completed for ${topic} input.`;
+            : strings.defaultSummary;
 
     const verdict =
         typeof parsed?.verdict === "string" && parsed.verdict.trim()
             ? parsed.verdict.trim()
             : adjustedScore >= 40 || enrichedFlags.length > 0
-                ? "Caution / Red Flags Detected"
-                : "Looks Safe & Fair";
+                ? strings.cautionVerdict
+                : strings.safeVerdict;
 
-    const recommendations = Array.isArray(parsed?.recommendations)
-        ? parsed.recommendations.filter((r): r is string => typeof r === "string")
+    const rawRecs = Array.isArray(parsed?.recommendations)
+        ? parsed.recommendations.filter(
+            (r): r is string => typeof r === "string" && r.trim().length > 0
+        )
         : Array.isArray(parsed?.actionSteps)
-            ? parsed.actionSteps.filter((r): r is string => typeof r === "string")
-            : [
-                "Verify key terms in writing before making any payment or signing.",
-                "Keep copies of agreements, receipts, and official communication.",
-            ];
+            ? parsed.actionSteps.filter(
+                (r): r is string => typeof r === "string" && r.trim().length > 0
+            )
+            : [];
 
-    const replyDraft = applyReplyDraft(enrichedFlags, language, fallbackText);
+    const recommendations =
+        rawRecs.length > 0 ? rawRecs : strings.defaultRecommendations;
+
+    const replyDraft = applyReplyDraft(
+        verdict,
+        enrichedFlags,
+        language,
+        topic,
+        fallbackText
+    );
 
     return {
         riskScore: adjustedScore,
@@ -291,37 +393,39 @@ function buildSafeFallback(
     language: Language,
     topic: string
 ): AnalysisResult {
+    const strings = getLocalizedStrings(language, topic);
     const sampleFallback = findSampleByTopic(topic);
-    const quoteText = text.slice(0, 180) || "Submitted document/message";
+    const quoteText = text.slice(0, 180) || strings.defaultFlagTitle;
 
     const baseFlags: RedFlag[] = Array.isArray(sampleFallback?.redFlags)
         ? (sampleFallback.redFlags as RedFlag[])
         : [
             {
                 id: "rf-1",
-                title: "Unilateral or High-Penalty Terms Check",
+                title: strings.defaultFlagTitle,
                 quote: quoteText,
                 clause: quoteText,
-                reason:
-                    "Review deposit/fee deductions, notice periods, and authority claims carefully before proceeding.",
+                reason: strings.defaultFlagReason,
                 severity: "MEDIUM",
             } as unknown as RedFlag,
         ];
 
-    const enriched = applyEnrichment(baseFlags, language, quoteText);
+    const enriched = applyEnrichment(baseFlags, language, topic, quoteText);
     const score = applyRiskBoost(62, text, enriched);
-    const replyDraft = applyReplyDraft(enriched, language, quoteText);
+    const replyDraft = applyReplyDraft(
+        strings.cautionVerdict,
+        enriched,
+        language,
+        topic,
+        quoteText
+    );
 
     return {
         riskScore: score,
-        verdict: "Caution / Red Flags Detected",
-        summary:
-            "Automated clause review generated using consumer-protection risk rules.",
+        verdict: strings.cautionVerdict,
+        summary: strings.fallbackSummary,
         redFlags: enriched,
-        recommendations: [
-            "Do not share OTPs, PINs, or upfront processing/security fees without verification.",
-            "Request clear written terms for refunds, lock-in, and interest/charges.",
-        ],
+        recommendations: strings.fallbackRecommendations,
         ...(replyDraft ? { replyDraft } : {}),
     } as unknown as AnalysisResult;
 }
@@ -381,7 +485,7 @@ async function callGroq(prompt: string): Promise<string> {
                     {
                         role: "system",
                         content:
-                            "You are KavachDoc AI, an Indian consumer protection assistant. Always respond strictly in valid JSON.",
+                            "You are KavachDoc AI, an Indian consumer protection assistant. Always respond strictly in valid JSON and honor the requested output language across every narrative field.",
                     },
                     { role: "user", content: prompt },
                 ],
@@ -532,7 +636,7 @@ async function callAdaption(prompt: string): Promise<string> {
                 {
                     role: "system",
                     content:
-                        "You are KavachDoc AI, an Indian consumer protection assistant. Always respond strictly in valid JSON.",
+                        "You are KavachDoc AI, an Indian consumer protection assistant. Always respond strictly in valid JSON and honor the requested output language across every narrative field.",
                 },
                 { role: "user", content: prompt },
             ],
@@ -577,8 +681,12 @@ export async function POST(req: NextRequest) {
         );
     }
 
+    const strings = getLocalizedStrings(language, topic);
+
     const prompt = `
-Analyze the following ${topic} content for an Indian consumer in language code "${language}".
+Analyze the following ${topic} content for an Indian consumer in language "${strings.languageLabel}" (code: "${language}").
+${strings.promptRule}
+
 Return ONLY a JSON object with keys:
 {
   "riskScore": number (0 to 100),
