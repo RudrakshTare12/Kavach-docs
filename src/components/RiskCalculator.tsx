@@ -1,83 +1,92 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
+import { CheckSquare, ShieldCheck, Square } from "lucide-react";
 import type { RedFlag } from "@/lib/samples";
 
-interface Props {
-    baseRisk: number;
+interface RiskcalculatorProps {
+    baseRiskScore: number;
     redFlags: RedFlag[];
-    mitigatedFlags: Record<number, boolean>;
 }
 
-export function RiskCalculator({
-                                   baseRisk,
-                                   redFlags,
-                                   mitigatedFlags,
-                               }: Props) {
-    const { finalRisk, savedPoints, breakdown } = useMemo(() => {
-        const saved = redFlags.reduce(
-            (sum, f, i) => (mitigatedFlags[i] ? sum + f.estimatedRiskDrop : sum),
-            0
+export default function Riskcalculator({
+                                           baseRiskScore,
+                                           redFlags,
+                                       }: RiskcalculatorProps) {
+    const [selectedIds, setSelectedIds] = useState<string[]>(() =>
+        redFlags.map((f, idx) => f.id || `flag-${idx}`)
+    );
+
+    const toggleFlag = (id: string) => {
+        setSelectedIds((prev) =>
+            prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
         );
-        const final = Math.max(5, Math.min(100, baseRisk - saved));
+    };
 
-        return {
-            finalRisk: final,
-            savedPoints: saved,
-            breakdown: redFlags.map((f, i) => ({
-                flag: f.quote,
-                potential: f.estimatedRiskDrop,
-                mitigated: mitigatedFlags[i] || false,
-            })),
-        };
-    }, [baseRisk, redFlags, mitigatedFlags]);
+    const { totalDrop, projectedScore } = useMemo(() => {
+        const drop = redFlags.reduce((sum, f, idx) => {
+            const id = f.id || `flag-${idx}`;
+            if (!selectedIds.includes(id)) return sum;
+            const itemDrop =
+                typeof f.estimatedRiskDrop === "number" && Number.isFinite(f.estimatedRiskDrop)
+                    ? f.estimatedRiskDrop
+                    : 10;
+            return sum + itemDrop;
+        }, 0);
 
-    const riskColor =
-        finalRisk >= 70
-            ? "text-rose-600"
-            : finalRisk >= 40
-                ? "text-amber-600"
-                : "text-emerald-600";
+        const nextScore = Math.max(0, Math.min(100, Math.round(baseRiskScore - drop)));
+        return { totalDrop: drop, projectedScore: nextScore };
+    }, [baseRiskScore, redFlags, selectedIds]);
 
-    const riskBgColor =
-        finalRisk >= 70
-            ? "bg-rose-50 border-rose-200"
-            : finalRisk >= 40
-                ? "bg-amber-50 border-amber-200"
-                : "bg-emerald-50 border-emerald-200";
+    if (!redFlags || redFlags.length === 0) return null;
 
     return (
-        <div className={`border rounded-xl p-4 space-y-3 ${riskBgColor}`}>
-            <h3 className="text-sm font-semibold text-slate-900">
-                📊 Risk Reduction Breakdown
-            </h3>
+        <div className="rounded-2xl border border-emerald-400/25 bg-slate-950/60 p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                    <ShieldCheck className="h-4 w-4" />
+                    <span>Projected Risk After Fixes</span>
+                </div>
+                <div className="text-xs font-bold text-white">
+                    {baseRiskScore} → <span className="text-emerald-300">{projectedScore}/100</span>{" "}
+                    <span className="text-[11px] font-normal text-slate-400">
+            (-{totalDrop} pts)
+          </span>
+                </div>
+            </div>
 
-            <div className="space-y-2 max-h-48 overflow-y-auto">
-                {breakdown.map((item, i) => (
-                    <div key={i} className="flex justify-between text-xs">
-                        <span className="text-slate-700 truncate flex-1">{item.flag}</span>
-                        <span
-                            className={`font-semibold flex-shrink-0 ml-2 ${
-                                item.mitigated ? "text-emerald-600" : "text-slate-500"
-                            }`}
+            <div className="space-y-2">
+                {redFlags.map((flag, idx) => {
+                    const id = flag.id || `flag-${idx}`;
+                    const checked = selectedIds.includes(id);
+                    const dropVal =
+                        typeof flag.estimatedRiskDrop === "number" &&
+                        Number.isFinite(flag.estimatedRiskDrop)
+                            ? flag.estimatedRiskDrop
+                            : 10;
+
+                    return (
+                        <button
+                            key={id}
+                            type="button"
+                            onClick={() => toggleFlag(id)}
+                            className="flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-left text-xs text-slate-200 transition hover:bg-white/10"
                         >
-              {item.mitigated ? `−${item.potential}` : `+${item.potential}`}
-            </span>
-                    </div>
-                ))}
+              <span className="flex items-center gap-2">
+                {checked ? (
+                    <CheckSquare className="h-4 w-4 shrink-0 text-emerald-300" />
+                ) : (
+                    <Square className="h-4 w-4 shrink-0 text-slate-400" />
+                )}
+                  <span>{flag.title || flag.clause || flag.reason || "Clause"}</span>
+              </span>
+                            <span className="shrink-0 rounded-md bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-200">
+                -{dropVal}
+              </span>
+                        </button>
+                    );
+                })}
             </div>
-
-            <div className="border-t pt-2 flex justify-between font-semibold">
-                <span className="text-slate-900">Final Risk Score:</span>
-                <span className={`text-lg ${riskColor}`}>{finalRisk}/100</span>
-            </div>
-
-            {savedPoints > 0 && (
-                <p className="text-xs text-emerald-700 bg-white bg-opacity-50 rounded px-2 py-1">
-                    ✅ You've reduced risk by <strong>{savedPoints} points</strong> by
-                    addressing these issues!
-                </p>
-            )}
         </div>
     );
 }

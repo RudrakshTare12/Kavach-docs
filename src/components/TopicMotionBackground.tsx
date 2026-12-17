@@ -1,97 +1,117 @@
 "use client";
 
 import React from "react";
-import { Home, Landmark, ShieldAlert, ShieldCheck } from "lucide-react";
 
 export type TopicMode = "rental" | "loan" | "scam" | "safe";
 
 interface TopicMotionBackgroundProps {
-    topic: TopicMode;
+    topic?: TopicMode;
 }
 
-const TOPIC_THEMES: Record<
-    TopicMode,
-    {
-        bgClass: string;
-        blobOne: string;
-        blobTwo: string;
-        accentText: string;
-        badgeBg: string;
-        label: string;
-        Icon: React.ComponentType<{ className?: string }>;
-    }
-> = {
-    rental: {
-        bgClass: "from-slate-950 via-indigo-950 to-slate-900",
-        blobOne: "bg-indigo-500/20",
-        blobTwo: "bg-cyan-400/15",
-        accentText: "text-cyan-300",
-        badgeBg: "bg-indigo-500/15 border-indigo-400/30",
-        label: "Rental & Lease Shield",
-        Icon: Home,
-    },
-    loan: {
-        bgClass: "from-slate-950 via-amber-950/70 to-slate-900",
-        blobOne: "bg-amber-500/20",
-        blobTwo: "bg-orange-400/15",
-        accentText: "text-amber-300",
-        badgeBg: "bg-amber-500/15 border-amber-400/30",
-        label: "Loan & Finance Guard",
-        Icon: Landmark,
-    },
-    scam: {
-        bgClass: "from-slate-950 via-rose-950/75 to-slate-900",
-        blobOne: "bg-rose-500/20",
-        blobTwo: "bg-red-400/15",
-        accentText: "text-rose-300",
-        badgeBg: "bg-rose-500/15 border-rose-400/30",
-        label: "Scam & Fraud Radar",
-        Icon: ShieldAlert,
-    },
-    safe: {
-        bgClass: "from-slate-950 via-emerald-950/70 to-slate-900",
-        blobOne: "bg-emerald-500/20",
-        blobTwo: "bg-teal-400/15",
-        accentText: "text-emerald-300",
-        badgeBg: "bg-emerald-500/15 border-emerald-400/30",
-        label: "Verified Safe Status",
-        Icon: ShieldCheck,
-    },
-};
-
 export default function TopicMotionBackground({
-                                                  topic,
+                                                  topic = "rental",
                                               }: TopicMotionBackgroundProps) {
-    const theme = TOPIC_THEMES[topic];
-    const ActiveIcon = theme.Icon;
+    const accentMap: Record<
+        TopicMode,
+        { primary: string; secondary: string; tertiary: string }
+    > = {
+        rental: {
+            primary: "rgba(34, 211, 238, 0.14)", // cyan
+            secondary: "rgba(99, 102, 241, 0.12)", // indigo
+            tertiary: "rgba(168, 85, 247, 0.08)", // soft violet/magenta
+        },
+        loan: {
+            primary: "rgba(251, 191, 36, 0.14)", // amber
+            secondary: "rgba(56, 189, 248, 0.11)", // sky
+            tertiary: "rgba(244, 63, 94, 0.08)", // soft rose
+        },
+        scam: {
+            primary: "rgba(244, 63, 94, 0.15)", // rose
+            secondary: "rgba(168, 85, 247, 0.12)", // purple/magenta
+            tertiary: "rgba(251, 146, 60, 0.09)", // warm orange
+        },
+        safe: {
+            primary: "rgba(52, 211, 153, 0.14)", // emerald
+            secondary: "rgba(34, 211, 238, 0.11)", // cyan
+            tertiary: "rgba(59, 130, 246, 0.08)", // blue
+        },
+    };
+
+    const palette = accentMap[topic] ?? accentMap.rental;
 
     return (
         <div
             aria-hidden="true"
-            className={`pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-gradient-to-br ${theme.bgClass} transition-colors duration-700`}
+            className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-slate-950"
         >
+            <style>{`
+        @keyframes kavachDriftSlowA {
+          0%, 100% {
+            transform: translate3d(0px, 0px, 0) scale(1);
+          }
+          50% {
+            transform: translate3d(38px, -28px, 0) scale(1.08);
+          }
+        }
+        @keyframes kavachDriftSlowB {
+          0%, 100% {
+            transform: translate3d(0px, 0px, 0) scale(1);
+          }
+          50% {
+            transform: translate3d(-34px, 26px, 0) scale(1.06);
+          }
+        }
+        @keyframes kavachGridPulse {
+          0%, 100% {
+            opacity: 0.12;
+          }
+          50% {
+            opacity: 0.22;
+          }
+        }
+        .kavach-orb-a {
+          animation: kavachDriftSlowA 14s ease-in-out infinite;
+        }
+        .kavach-orb-b {
+          animation: kavachDriftSlowB 18s ease-in-out infinite;
+        }
+        .kavach-orb-c {
+          animation: kavachDriftSlowA 22s ease-in-out infinite reverse;
+        }
+        .kavach-subtle-grid {
+          animation: kavachGridPulse 9s ease-in-out infinite;
+          background-image:
+            linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+            linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+          background-size: 48px 48px;
+        }
+      `}</style>
+
+            {/* Base dark slate & subtle theme tint */}
             <div
-                className="animate-drift-grid absolute inset-0 opacity-20"
+                className="absolute inset-0 transition-colors duration-700"
                 style={{
-                    backgroundImage:
-                        "linear-gradient(to right, rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.06) 1px, transparent 1px)",
-                    backgroundSize: "48px 48px",
+                    background:
+                        "radial-gradient(circle at 50% 15%, rgba(30, 41, 59, 0.55), rgba(2, 6, 23, 0.98) 75%)",
                 }}
             />
 
-            <div
-                className={`animate-float-slow absolute -top-24 -left-20 h-80 w-80 rounded-full blur-3xl transition-colors duration-700 ${theme.blobOne}`}
-            />
-            <div
-                className={`animate-float-reverse absolute -right-14 -bottom-14 h-96 w-96 rounded-full blur-3xl transition-colors duration-700 ${theme.blobTwo}`}
-            />
+            {/* Subtle animated dot/line mesh */}
+            <div className="kavach-subtle-grid absolute inset-0" />
 
+            {/* Soft drifting ambient orbs (same dark palette, smooth motion) */}
             <div
-                className={`animate-float-slow fixed right-6 bottom-6 hidden items-center gap-2.5 rounded-full border px-4 py-2 text-xs font-medium backdrop-blur-md transition-all duration-500 sm:flex ${theme.badgeBg} ${theme.accentText}`}
-            >
-                <ActiveIcon className="h-4 w-4" />
-                <span>{theme.label}</span>
-            </div>
+                className="kavach-orb-a absolute -top-24 -left-24 h-96 w-96 rounded-full blur-3xl transition-colors duration-700"
+                style={{ background: palette.primary }}
+            />
+            <div
+                className="kavach-orb-b absolute top-1/3 -right-28 h-[28rem] w-[28rem] rounded-full blur-3xl transition-colors duration-700"
+                style={{ background: palette.secondary }}
+            />
+            <div
+                className="kavach-orb-c absolute -bottom-32 left-1/4 h-96 w-96 rounded-full blur-3xl transition-colors duration-700"
+                style={{ background: palette.tertiary }}
+            />
         </div>
     );
 }
